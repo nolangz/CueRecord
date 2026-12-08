@@ -789,6 +789,19 @@ func testCaptionEnglishDecoder() throws {
     }
 }
 
+func testCaptionEnglishOnlyRule() throws {
+    func englishOnly(_ script: String) -> Bool {
+        CaptionEnglishDecoder.applies(to: CaptionText.scriptWords(from: script))
+    }
+
+    for script in ["", "Hello world.", "Today we’re moving on — 50% done, café included。", "Hello [看镜头] world."] {
+        try expect(englishOnly(script), "A script with no spoken Chinese should be heard as English only: \(script)")
+    }
+    for script in ["今天我们介绍导出功能。", "Today we look at 导出 settings.", "[pause] 好"] {
+        try expect(!englishOnly(script), "A script with Chinese in it should keep both languages: \(script)")
+    }
+}
+
 func runCaptionTests() throws {
     let tests: [(String, () throws -> Void)] = [
         ("CaptionScriptWords", testCaptionScriptWords),
@@ -802,7 +815,8 @@ func runCaptionTests() throws {
         ("CaptionCueLayoutAndSRT", testCaptionCueLayoutAndSRT),
         ("CaptionAudioResampler", testCaptionAudioResampler),
         ("RecordingCaptionFiles", testRecordingCaptionFiles),
-        ("CaptionEnglishDecoder", testCaptionEnglishDecoder)
+        ("CaptionEnglishDecoder", testCaptionEnglishDecoder),
+        ("CaptionEnglishOnlyRule", testCaptionEnglishOnlyRule)
     ]
 
     for (name, test) in tests {

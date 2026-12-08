@@ -3,11 +3,11 @@
 //  CueRecord
 //
 //  Limits the bundled Chinese and English speech model to English, for takes
-//  with no script to say what was spoken. The model has no language setting,
-//  but its decoder picks each token as the highest of `logits`, and the last
-//  step before that adds one bias per token. A copy of the decoder with that
-//  bias pushed far down for every token that is not plain ASCII can only
-//  choose English. The bundled file is never changed.
+//  whose script has no Chinese in it, or that have no script. The model has no
+//  language setting, but its decoder picks each token as the highest of
+//  `logits`, and the last step before that adds one bias per token. A copy of
+//  the decoder with that bias pushed far down for every token that is not plain
+//  ASCII can only choose English. The bundled file is never changed.
 //
 
 import Foundation
@@ -23,6 +23,12 @@ nonisolated enum CaptionEnglishDecoderError: LocalizedError {
 nonisolated enum CaptionEnglishDecoder {
     private static let biasName = "decoder.model.output_layer.bias"
     private static let excludedBias = Float(-1e30)
+
+    /// Whether a take read from `script` should be heard as English only. Notes
+    /// in square brackets are not among the words, so they do not count.
+    static func applies(to script: [CaptionScriptWord]) -> Bool {
+        !script.contains { $0.isCJK }
+    }
 
     /// Writes an English only copy of the model's decoder to `url`.
     static func write(from modelDirectory: URL, to url: URL) throws {

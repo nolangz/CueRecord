@@ -34,11 +34,11 @@ nonisolated enum RecordingCaptionExporter {
             let script = scriptURL
                 .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
                 .map(CaptionText.scriptWords(from:)) ?? []
-            // With no script to go by, assume the take is in English.
+            // Unless the script has Chinese in it, assume the take is in English.
             guard let speech = try await CaptionSpeechRecognizer.recognize(
                 audioIn: videoURL,
                 modelDirectory: modelDirectory,
-                englishOnly: script.isEmpty
+                englishOnly: CaptionEnglishDecoder.applies(to: script)
             ) else {
                 return .skipped("the video has no audio")
             }
