@@ -61,12 +61,16 @@ private func makeTestAudioBuffer(
     frameCount: Int = 1024,
     sampleRate: Double = 48_000,
     channels: Int = 1,
+    nonInterleaved: Bool = false,
     clockStart: CMTime
 ) throws -> CMSampleBuffer {
+    // Some microphones flag their samples as non-interleaved. With one channel the bytes are the same.
+    precondition(!nonInterleaved || channels == 1, "Non-interleaved test audio is mono only")
+    let layoutFlags: AudioFormatFlags = nonInterleaved ? kAudioFormatFlagIsNonInterleaved : 0
     var streamDescription = AudioStreamBasicDescription(
         mSampleRate: sampleRate,
         mFormatID: kAudioFormatLinearPCM,
-        mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | layoutFlags,
         mBytesPerPacket: UInt32(4 * channels),
         mFramesPerPacket: 1,
         mBytesPerFrame: UInt32(4 * channels),
@@ -157,10 +161,11 @@ private func recordTestTake(
     frame: CVPixelBuffer,
     seconds: Double = 2,
     audioChannels: Int? = 1,
+    audioSampleRate sampleRate: Double = 48_000,
+    nonInterleavedAudio: Bool = false,
     audioLeadIn: Double = 0.2
 ) async throws {
     // Capture clocks count from boot, not from zero.
-    let sampleRate = 48_000.0
     let clockStart = CMTime(value: 5_000 * 48_000, timescale: 48_000)
     let frameCount = Int(seconds * 30)
     var nextAudioFrame = Int64(-audioLeadIn * sampleRate)
@@ -170,7 +175,9 @@ private func recordTestTake(
         while Double(nextAudioFrame) / sampleRate < time {
             writer.appendAudio(try makeTestAudioBuffer(
                 startFrame: nextAudioFrame,
+                sampleRate: sampleRate,
                 channels: audioChannels,
+                nonInterleaved: nonInterleavedAudio,
                 clockStart: clockStart
             ))
             nextAudioFrame += 1024
@@ -503,6 +510,44 @@ func testCameraOnlyMovieWriterVariants() async throws {
         CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame
     }
     try expect(stereoChannels == 2, "A stereo microphone should be recorded in stereo, got \(String(describing: stereoChannels))")
+
+    // Microphones differ in how they deliver sound: wireless headsets run at 24 kHz,
+    // and some devices flag their samples as non-interleaved. Both must come out as normal sound.
+    let microphoneFormats: [(name: String, sampleRate: Double, nonInterleaved: Bool)] = [
+        ("24 kHz", 24_000, false),
+        ("non-interleaved", 48_000, true)
+    ]
+    for microphoneFormat in microphoneFormats {
+        let formatURL = directory.appendingPathComponent("CameraRecord_\(microphoneFormat.name).mov")
+        let formatWriter = try CameraOnlyMovieWriter(outputURL: formatURL, firstFrame: frame, audioChannelCount: 1)
+        try await recordTestTake(
+            with: formatWriter,
+            frame: frame,
+            seconds: 1,
+            audioSampleRate: microphoneFormat.sampleRate,
+            nonInterleavedAudio: microphoneFormat.nonInterleaved
+        )
+        let formatFinished = await formatWriter.finish()
+        let formatSummary = formatWriter.summary
+        try expect(formatFinished, "A take from a \(microphoneFormat.name) microphone should finish cleanly")
+        try expect(
+            formatSummary.audioBuffersAppendFailed == 0 && formatSummary.audioBuffersRejected == 0,
+            "Sound from a \(microphoneFormat.name) microphone should not be refused"
+        )
+        let formatAsset = AVURLAsset(url: formatURL)
+        let formatTracks = try await formatAsset.loadTracks(withMediaType: .audio)
+        try expect(formatTracks.count == 1, "A \(microphoneFormat.name) microphone should be recorded")
+        let formatRange = try await formatTracks[0].load(.timeRange)
+        try expect(
+            (0.8...1.1).contains(formatRange.duration.seconds),
+            "Sound from a \(microphoneFormat.name) microphone should run about 1 s, got \(formatRange.duration.seconds)"
+        )
+        let formatLevel = try rootMeanSquare(ofAudioIn: formatAsset, track: formatTracks[0])
+        try expect(
+            (0.25...0.45).contains(formatLevel),
+            "Sound from a \(microphoneFormat.name) microphone should keep its level, got \(formatLevel)"
+        )
+    }
 
     // Bars around the picture are trimmed once, so the take keeps the aspect of what the camera shows.
     let pillarboxed = try makeTestFrame(width: 640, height: 360) { x, _ in
