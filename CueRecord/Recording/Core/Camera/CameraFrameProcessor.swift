@@ -29,21 +29,17 @@ enum CameraFrameProcessor {
 
     // MARK: - Fixed crop for full frame recordings
 
-    /// The mirrored picture `mirroredVisibleImage(from:)` produces, with a crop chosen by the caller
-    /// instead of one detected again on every frame.
-    static func mirroredImage(from pixelBuffer: CVPixelBuffer, cropRect: CGRect) -> (image: CIImage, extent: CGRect) {
+    /// The picture as the camera delivers it, cut to a crop chosen by the caller. Unlike
+    /// `mirroredVisibleImage(from:)` it is not mirrored, and the crop is not detected again on every frame.
+    static func croppedImage(from pixelBuffer: CVPixelBuffer, cropRect: CGRect) -> (image: CIImage, extent: CGRect) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         let requestedRect = cropRect.intersection(ciImage.extent)
         let sourceRect = requestedRect.isNull || requestedRect.isEmpty ? ciImage.extent : requestedRect
-        let normalizedImage = ciImage
+        let croppedImage = ciImage
             .cropped(to: sourceRect)
             .transformed(by: CGAffineTransform(translationX: -sourceRect.minX, y: -sourceRect.minY))
-        let normalizedExtent = CGRect(origin: .zero, size: sourceRect.size)
-        let mirroredImage = normalizedImage
-            .transformed(by: CGAffineTransform(scaleX: -1, y: 1))
-            .transformed(by: CGAffineTransform(translationX: normalizedExtent.width, y: 0))
 
-        return (mirroredImage, normalizedExtent)
+        return (croppedImage, CGRect(origin: .zero, size: sourceRect.size))
     }
 
     /// Content rect to keep for a whole take, in Core Image coordinates.

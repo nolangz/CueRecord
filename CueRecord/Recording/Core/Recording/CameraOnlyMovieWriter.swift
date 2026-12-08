@@ -232,7 +232,9 @@ final class CameraOnlyMovieWriter {
             height: CVPixelBufferGetHeight(pixelBuffer)
         )
         let sourceRect = frameSize == sourceSize ? cropRect : CGRect(origin: .zero, size: frameSize)
-        let processedFrame = CameraFrameProcessor.mirroredImage(from: pixelBuffer, cropRect: sourceRect)
+        // The self view on screen is a mirror. The recording is not: it shows what a viewer would see,
+        // so writing in the picture reads the right way round.
+        let processedFrame = CameraFrameProcessor.croppedImage(from: pixelBuffer, cropRect: sourceRect)
         guard processedFrame.extent.width > 0, processedFrame.extent.height > 0 else { return nil }
 
         var image = processedFrame.image

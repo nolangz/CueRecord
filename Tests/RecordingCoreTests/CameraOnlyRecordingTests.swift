@@ -414,7 +414,7 @@ func testCameraOnlyMovieWriter() async throws {
     let directory = try makeTestDirectory("CueRecordCameraOnlyWriter")
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    // Red on the left third only, so a mirrored picture is easy to tell apart.
+    // Red on the left third only, so a mirrored picture would be easy to tell apart.
     let frame = try makeTestFrame(width: 640, height: 360) { x, _ in
         x < 213 ? (220, 30, 30) : (30, 30, 220)
     }
@@ -462,8 +462,8 @@ func testCameraOnlyMovieWriter() async throws {
     let image = try await generator.image(at: CMTime(value: 1, timescale: 1)).image
     let leftSide = try redAndBlue(in: image, x: 0.1, y: 0.5)
     let rightSide = try redAndBlue(in: image, x: 0.9, y: 0.5)
-    try expect(leftSide.blue > leftSide.red + 60, "The picture should be mirrored like the preview: left side blue")
-    try expect(rightSide.red > rightSide.blue + 60, "The picture should be mirrored like the preview: right side red")
+    try expect(leftSide.red > leftSide.blue + 60, "The recording should not be mirrored: left side red")
+    try expect(rightSide.blue > rightSide.red + 60, "The recording should not be mirrored: right side blue")
 }
 
 @MainActor
