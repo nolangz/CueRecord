@@ -31,9 +31,14 @@ nonisolated enum RecordingCaptionExporter {
         exportSettings: RecordingExportSettings
     ) async -> RecordingCaptionOutcome {
         do {
+            let script = scriptURL
+                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                .map(CaptionText.scriptWords(from:)) ?? []
+            // With no script to go by, assume the take is in English.
             guard let speech = try await CaptionSpeechRecognizer.recognize(
                 audioIn: videoURL,
-                modelDirectory: modelDirectory
+                modelDirectory: modelDirectory,
+                englishOnly: script.isEmpty
             ) else {
                 return .skipped("the video has no audio")
             }
@@ -41,9 +46,6 @@ nonisolated enum RecordingCaptionExporter {
                 return .skipped("no speech was recognised")
             }
 
-            let script = scriptURL
-                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-                .map(CaptionText.scriptWords(from:)) ?? []
             var words = CaptionAligner.captionWords(spoken: speech.words, script: script, voice: speech.voice)
             for index in words.indices {
                 words[index].start += speech.audioStart

@@ -734,6 +734,61 @@ func testRecordingCaptionFiles() throws {
     try expect(movedScriptURL.map { !fileManager.fileExists(atPath: $0.path) } ?? false, "Deleting a take should remove its saved script")
 }
 
+/// A protobuf length delimited field, for a stand-in model.
+private func protobufField(_ number: Int, _ payload: Data) -> Data {
+    var data = Data()
+    func varint(_ value: Int) {
+        var value = value
+        while value >= 0x80 {
+            data.append(UInt8(value & 0x7f) | 0x80)
+            value >>= 7
+        }
+        data.append(UInt8(value))
+    }
+    varint(number << 3 | 2)
+    varint(payload.count)
+    data.append(payload)
+    return data
+}
+
+func testCaptionEnglishDecoder() throws {
+    let tokens = "<blank> 0\nand@@ 1\n筑 2\nthe 3\n。 4\n' 5\n"
+    let excluded = CaptionEnglishDecoder.excludedTokenIDs(tokens: tokens)
+    try expect(excluded == [2, 4], "Only tokens that are not plain ASCII should be excluded: \(excluded)")
+
+    func tensor(_ name: String, _ values: [Float]) -> Data {
+        let raw = values.reduce(into: Data()) { data, value in
+            withUnsafeBytes(of: value.bitPattern.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return protobufField(8, Data(name.utf8)) + protobufField(9, raw)
+    }
+    func model(biasName: String) -> Data {
+        let other = protobufField(5, tensor("other.weight", [1, 1, 1, 1, 1, 1]))
+        let bias = protobufField(5, tensor(biasName, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]))
+        // Field 1 is a varint, which the reader has to step over.
+        return Data([0x08, 0x07]) + protobufField(7, other + bias)
+    }
+
+    let original = model(biasName: "decoder.model.output_layer.bias")
+    var patched = original
+    try CaptionEnglishDecoder.exclude(excluded, from: &patched)
+    try expect(patched.count == original.count, "The model should keep its size")
+    let bias = [UInt8](patched.suffix(24))
+    let values = stride(from: 0, to: 24, by: 4).map { offset in
+        Float(bitPattern: (0..<4).reduce(UInt32(0)) { $0 | UInt32(bias[offset + $1]) << (8 * $1) })
+    }
+    try expect(values[2] < -1e29 && values[4] < -1e29, "The excluded tokens should be pushed far down")
+    try expect([values[0], values[1], values[3], values[5]] == [0.5, 0.5, 0.5, 0.5], "Other tokens should be left alone")
+    try expect(patched.prefix(original.count - 24) == original.prefix(original.count - 24), "Nothing else should change")
+
+    for (input, ids) in [(model(biasName: "something.else"), excluded), (original, [6]), (Data("junk".utf8), excluded)] {
+        var data = input
+        var refused = false
+        do { try CaptionEnglishDecoder.exclude(ids, from: &data) } catch { refused = true }
+        try expect(refused && data == input, "An unexpected model should be refused and left as it was")
+    }
+}
+
 func runCaptionTests() throws {
     let tests: [(String, () throws -> Void)] = [
         ("CaptionScriptWords", testCaptionScriptWords),
@@ -746,7 +801,8 @@ func runCaptionTests() throws {
         ("CaptionVoiceActivityAndTiming", testCaptionVoiceActivityAndTiming),
         ("CaptionCueLayoutAndSRT", testCaptionCueLayoutAndSRT),
         ("CaptionAudioResampler", testCaptionAudioResampler),
-        ("RecordingCaptionFiles", testRecordingCaptionFiles)
+        ("RecordingCaptionFiles", testRecordingCaptionFiles),
+        ("CaptionEnglishDecoder", testCaptionEnglishDecoder)
     ]
 
     for (name, test) in tests {

@@ -24,6 +24,7 @@ xcrun swiftc \
   "$ROOT/CueRecord/Recording/Captions/CaptionAligner.swift" \
   "$ROOT/CueRecord/Recording/Captions/CaptionCueBuilder.swift" \
   "$ROOT/CueRecord/Recording/Captions/RecordingCaptionScript.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionEnglishDecoder.swift" \
   "$ROOT/Tests/RecordingCoreTests/CaptionTests.swift" \
   "$ROOT/CueRecord/Recording/Core/Recording/RecordingOutputValidator.swift" \
   "$ROOT/Tests/RecordingCoreTests/main.swift" \

@@ -40,17 +40,29 @@ nonisolated enum CaptionSpeechRecognizer {
     private static let tailPaddingSeconds = 0.8
 
     /// Returns nil if the video has no audio track.
-    static func recognize(audioIn videoURL: URL, modelDirectory: URL) async throws -> CaptionSpeech? {
+    ///
+    /// - Parameter englishOnly: Limit the bilingual model to English words.
+    static func recognize(
+        audioIn videoURL: URL,
+        modelDirectory: URL,
+        englishOnly: Bool = false
+    ) async throws -> CaptionSpeech? {
         let asset = AVURLAsset(url: videoURL)
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         guard !audioTracks.isEmpty else { return nil }
-        return try transcribe(asset: asset, audioTracks: audioTracks, modelDirectory: modelDirectory)
+        return try transcribe(
+            asset: asset,
+            audioTracks: audioTracks,
+            modelDirectory: modelDirectory,
+            englishOnly: englishOnly
+        )
     }
 
     private static func transcribe(
         asset: AVAsset,
         audioTracks: [AVAssetTrack],
-        modelDirectory: URL
+        modelDirectory: URL,
+        englishOnly: Bool
     ) throws -> CaptionSpeech {
         let reader = try AVAssetReader(asset: asset)
         // Decode only: the sample rate and channels are left as they are and
@@ -68,7 +80,17 @@ nonisolated enum CaptionSpeechRecognizer {
         }
         reader.add(output)
 
-        guard let session = Session(modelDirectory: modelDirectory) else {
+        var decoderURL = modelDirectory.appendingPathComponent("decoder.int8.onnx")
+        var temporaryDecoderURL: URL?
+        defer { temporaryDecoderURL.map { try? FileManager.default.removeItem(at: $0) } }
+        if englishOnly {
+            decoderURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cuerecord-english-decoder-\(UUID().uuidString).onnx")
+            temporaryDecoderURL = decoderURL
+            try CaptionEnglishDecoder.write(from: modelDirectory, to: decoderURL)
+        }
+
+        guard let session = Session(modelDirectory: modelDirectory, decoderURL: decoderURL) else {
             throw CaptionSpeechRecognizerError.recognizerUnavailable
         }
 
@@ -166,7 +188,7 @@ nonisolated enum CaptionSpeechRecognizer {
         private var utterancePieceCount = 0
         private(set) var emissions: [CaptionSpeechTiming.Emission] = []
 
-        init?(modelDirectory: URL) {
+        init?(modelDirectory: URL, decoderURL: URL) {
             // The C API copies the configuration, so the strings only have to
             // outlive the call that creates the recogniser.
             var strings: [UnsafeMutablePointer<CChar>] = []
@@ -182,7 +204,7 @@ nonisolated enum CaptionSpeechRecognizer {
             config.feat_config.feature_dim = 80
             config.model_config.tokens = cString(modelDirectory.appendingPathComponent("tokens.txt").path)
             config.model_config.paraformer.encoder = cString(modelDirectory.appendingPathComponent("encoder.int8.onnx").path)
-            config.model_config.paraformer.decoder = cString(modelDirectory.appendingPathComponent("decoder.int8.onnx").path)
+            config.model_config.paraformer.decoder = cString(decoderURL.path)
             config.model_config.num_threads = 2
             config.model_config.provider = cString("cpu")
             config.model_config.debug = 0
