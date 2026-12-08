@@ -407,7 +407,9 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .frame(width: 500)
+        // Wide enough for the 155pt sidebar plus the widest pane: four equal-width
+        // segments in the Background picker need about 480pt including padding.
+        .frame(width: 660)
         .frame(minHeight: 280, maxHeight: 500)
         .background(.ultraThinMaterial)
         .alert(t("Reset All Settings?"), isPresented: $showResetConfirmation) {
@@ -1020,6 +1022,7 @@ struct SettingsView: View {
     @State private var availableScreens: [NSScreen] = []
 
     private var externalTab: some View {
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 14) {
             Text(t("Show the teleprompter on an external display or Sidecar iPad."))
                 .font(.system(size: 11))
@@ -1069,9 +1072,10 @@ struct SettingsView: View {
                     emptyMessage: "No external displays detected. Connect a display or enable Sidecar."
                 )
             }
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
+        }
         .onAppear { refreshScreens() }
     }
 
