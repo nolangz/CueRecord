@@ -27,6 +27,117 @@ enum CameraFrameProcessor {
         return (width, height)
     }
 
+    // MARK: - Fixed crop for full frame recordings
+
+    /// The mirrored picture `mirroredVisibleImage(from:)` produces, with a crop chosen by the caller
+    /// instead of one detected again on every frame.
+    static func mirroredImage(from pixelBuffer: CVPixelBuffer, cropRect: CGRect) -> (image: CIImage, extent: CGRect) {
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        let requestedRect = cropRect.intersection(ciImage.extent)
+        let sourceRect = requestedRect.isNull || requestedRect.isEmpty ? ciImage.extent : requestedRect
+        let normalizedImage = ciImage
+            .cropped(to: sourceRect)
+            .transformed(by: CGAffineTransform(translationX: -sourceRect.minX, y: -sourceRect.minY))
+        let normalizedExtent = CGRect(origin: .zero, size: sourceRect.size)
+        let mirroredImage = normalizedImage
+            .transformed(by: CGAffineTransform(scaleX: -1, y: 1))
+            .transformed(by: CGAffineTransform(translationX: normalizedExtent.width, y: 0))
+
+        return (mirroredImage, normalizedExtent)
+    }
+
+    /// Content rect to keep for a whole take, in Core Image coordinates.
+    ///
+    /// `mirroredVisibleImage(from:)` looks for black edges on every frame. That suits the small overlay,
+    /// but a full frame recording would zoom in whenever an edge of the picture went dark. This variant is
+    /// meant to be called once per take and only trims bars that look like real letterboxing: the same
+    /// size on opposite edges and a flat black. Anything else keeps the whole frame.
+    static func stableContentRect(in pixelBuffer: CVPixelBuffer) -> CGRect {
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let fullRect = CGRect(x: 0, y: 0, width: width, height: height)
+
+        guard width > 0, height > 0,
+              let detectedRect = detectNonBlackContentRect(in: pixelBuffer) else {
+            return fullRect
+        }
+
+        // detectNonBlackContentRect works in buffer rows, where y grows downwards.
+        let left = Int(detectedRect.minX)
+        let right = width - Int(detectedRect.maxX)
+        let top = Int(detectedRect.minY)
+        let bottom = height - Int(detectedRect.maxY)
+        let sampleStep = max(1, min(width, height) / 120)
+
+        func isMatchingPair(_ first: Int, _ second: Int, dimension: Int) -> Bool {
+            // Each bar must be wide enough to leave something to verify once the uncertain edge is skipped.
+            guard first >= 2 * sampleStep, second >= 2 * sampleStep else { return false }
+            return abs(first - second) <= max(2 * sampleStep, dimension / 100)
+        }
+
+        // The detected edge can sit up to one sample step inside a bar, so that margin is not checked.
+        let trimsColumns = isMatchingPair(left, right, dimension: width)
+            && isFlatBlack(in: pixelBuffer, columns: 0..<(left - sampleStep), rows: 0..<height, step: sampleStep)
+            && isFlatBlack(in: pixelBuffer, columns: (width - right + sampleStep)..<width, rows: 0..<height, step: sampleStep)
+        let trimsRows = isMatchingPair(top, bottom, dimension: height)
+            && isFlatBlack(in: pixelBuffer, columns: 0..<width, rows: 0..<(top - sampleStep), step: sampleStep)
+            && isFlatBlack(in: pixelBuffer, columns: 0..<width, rows: (height - bottom + sampleStep)..<height, step: sampleStep)
+
+        let trimLeft = trimsColumns ? left : 0
+        let trimRight = trimsColumns ? right : 0
+        let trimTop = trimsRows ? top : 0
+        let trimBottom = trimsRows ? bottom : 0
+        let contentWidth = width - trimLeft - trimRight
+        let contentHeight = height - trimTop - trimBottom
+
+        guard contentWidth >= 2, contentHeight >= 2 else { return fullRect }
+
+        // Core Image puts the origin at the bottom left.
+        return CGRect(x: trimLeft, y: trimBottom, width: contentWidth, height: contentHeight)
+    }
+
+    /// True when every sampled pixel of the region is black and the region has no visible texture.
+    private static func isFlatBlack(
+        in pixelBuffer: CVPixelBuffer,
+        columns: Range<Int>,
+        rows: Range<Int>,
+        step: Int
+    ) -> Bool {
+        guard !columns.isEmpty, !rows.isEmpty,
+              CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else {
+            return false
+        }
+
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else { return false }
+
+        let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let maximumBrightness = 18
+        let maximumSpread = 6
+        var darkest = Int.max
+        var brightest = Int.min
+
+        for y in stride(from: rows.lowerBound, to: rows.upperBound, by: max(1, step)) {
+            for x in stride(from: columns.lowerBound, to: columns.upperBound, by: max(1, step)) {
+                let offset = y * bytesPerRow + x * 4
+                let blue = Int(bytes[offset])
+                let green = Int(bytes[offset + 1])
+                let red = Int(bytes[offset + 2])
+                darkest = min(darkest, blue, green, red)
+                brightest = max(brightest, blue, green, red)
+
+                if brightest > maximumBrightness || brightest - darkest > maximumSpread {
+                    return false
+                }
+            }
+        }
+
+        return brightest >= darkest
+    }
+
     private static func visibleContentRect(in pixelBuffer: CVPixelBuffer, imageExtent: CGRect) -> CGRect {
         guard let detectedRect = detectNonBlackContentRect(in: pixelBuffer) else {
             return imageExtent

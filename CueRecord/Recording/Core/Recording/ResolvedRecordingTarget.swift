@@ -92,6 +92,9 @@ nonisolated struct ResolvedRecordingTarget: Equatable, Sendable {
             return .area(rect, displays: displays, fallbackDisplay: fallbackDisplay)
         case .selectedWindow(let target):
             return .window(target, displays: displays, fallbackDisplay: fallbackDisplay)
+        case .cameraOnly:
+            // Nothing on screen is captured, so there is no target to resolve.
+            return nil
         }
     }
 

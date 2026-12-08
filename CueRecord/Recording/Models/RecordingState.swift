@@ -38,12 +38,16 @@ enum RecordingMode {
     case fullScreen
     case selectedArea(CGRect)
     case selectedWindow(WindowRecordingTarget)
+    /// No screen capture: the camera is recorded full frame together with the microphone.
+    case cameraOnly
 }
 
 enum RecordingCaptureMode: CaseIterable, Hashable {
     case fullScreen
     case selectedArea
     case selectedWindow
+    /// Shown as "None": nothing is captured from the screen.
+    case cameraOnly
 
     var displayName: String {
         switch self {
@@ -53,6 +57,8 @@ enum RecordingCaptureMode: CaseIterable, Hashable {
             return "Area"
         case .selectedWindow:
             return "Window"
+        case .cameraOnly:
+            return "None"
         }
     }
 }
@@ -245,6 +251,8 @@ class RecordingState: ObservableObject {
             return "AreaRecord_\(outputTimestamp)"
         case .selectedWindow(_):
             return "WindowRecord_\(outputTimestamp)"
+        case .cameraOnly:
+            return "\(CapturedRecordingOutput.cameraOnlyFilePrefix)\(outputTimestamp)"
         }
     }
 
@@ -267,6 +275,8 @@ class RecordingState: ObservableObject {
             return "AreaRecord_\(outputTimestamp).mov"
         case .selectedWindow(_):
             return "WindowRecord_\(outputTimestamp).mov"
+        case .cameraOnly:
+            return "\(CapturedRecordingOutput.cameraOnlyFilePrefix)\(outputTimestamp).mov"
         }
     }
     

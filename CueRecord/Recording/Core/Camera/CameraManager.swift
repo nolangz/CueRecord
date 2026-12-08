@@ -282,6 +282,11 @@ class CameraManager: NSObject, ObservableObject {
         frameBuffer.currentAspectRatio
     }
 
+    /// Clock the camera frame timestamps are measured against.
+    var synchronizationClock: CMClock? {
+        captureSession?.synchronizationClock
+    }
+
     private func selectedCaptureDevice() -> AVCaptureDevice? {
         let devices = discoverCaptureDevices()
 

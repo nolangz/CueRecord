@@ -126,6 +126,7 @@ enum RecordingTakeDiscovery {
         guard stem.hasPrefix("ScreenRecord_")
             || stem.hasPrefix("AreaRecord_")
             || stem.hasPrefix("WindowRecord_")
+            || stem.hasPrefix(CapturedRecordingOutput.cameraOnlyFilePrefix)
         else {
             return false
         }

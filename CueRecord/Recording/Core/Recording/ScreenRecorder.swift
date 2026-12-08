@@ -127,6 +127,10 @@ class ScreenRecorder: NSObject, ObservableObject {
     private var overlayMetadataSamples: [CameraOverlayMetadataSample] = []
     private let cameraCIContext = CIContext()
 
+    // "None" capture source: camera and microphone only, no ScreenCaptureKit.
+    private lazy var cameraOnlyRecorder = CameraOnlyRecorder(cameraManager: cameraManager)
+    private var isCameraOnlyRecording = false
+
     private nonisolated static let screenTargetFrameRate = 60
 
     private nonisolated static func rec709VideoColorProperties() -> [String: Any] {
@@ -148,6 +152,11 @@ class ScreenRecorder: NSObject, ObservableObject {
     
     // MARK: - 权限和能力检查
     private func checkCanRecord() {
+        // Asking ScreenCaptureKit for content without Screen Recording permission makes macOS prompt
+        // for it as soon as the app opens. Skip the probe until the permission exists: recording the
+        // camera alone never needs it, and the screen modes still ask when a recording starts.
+        guard CGPreflightScreenCaptureAccess() else { return }
+
         Task {
             do {
                 _ = try await availableContentForRecording()
@@ -210,6 +219,15 @@ class ScreenRecorder: NSObject, ObservableObject {
         guard !isRecording else {
             throw RecordingError.invalidState
         }
+
+        if case .cameraOnly = mode {
+            try await startCameraOnlyRecording(
+                outputURL: outputURL,
+                microphoneEnabled: microphoneEnabled,
+                microphoneDeviceID: microphoneDeviceID
+            )
+            return
+        }
         
         print("🎬 开始屏幕录制...")
 
@@ -240,6 +258,9 @@ class ScreenRecorder: NSObject, ObservableObject {
                 try await startAreaRecording(rect: rect)
             case .selectedWindow(let target):
                 try await startWindowRecording(target: target)
+            case .cameraOnly:
+                // Handled before any screen capture setup.
+                throw RecordingError.invalidState
             }
         } catch {
             await cleanupAfterFailedStart()
@@ -252,6 +273,10 @@ class ScreenRecorder: NSObject, ObservableObject {
     
     func stopRecording(onCaptureStopped: (() -> Void)? = nil) async throws -> CapturedRecordingOutput? {
         guard isRecording else { return nil }
+
+        if isCameraOnlyRecording {
+            return await stopCameraOnlyRecording(onCaptureStopped: onCaptureStopped)
+        }
         
         print("⏹️  停止屏幕录制...")
         
@@ -343,6 +368,90 @@ class ScreenRecorder: NSObject, ObservableObject {
         isRecording = false
     }
     
+    // MARK: - 仅摄像头录制 ("None" capture source)
+    private func startCameraOnlyRecording(
+        outputURL: URL,
+        microphoneEnabled: Bool,
+        microphoneDeviceID: String?
+    ) async throws {
+        print("🎬 Starting camera only recording...")
+
+        do {
+            cameraManager.refreshCameraDevices()
+            try await cameraManager.startCapture()
+
+            // startCapture returns quietly when the camera is unavailable. Here the camera is the recording.
+            guard cameraManager.isCapturing else {
+                throw AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+                    ? CameraError.deviceNotFound
+                    : CameraError.permissionDenied
+            }
+
+            try await cameraOnlyRecorder.start(
+                outputURL: outputURL,
+                microphoneEnabled: microphoneEnabled,
+                microphoneDeviceID: microphoneDeviceID
+            )
+        } catch {
+            cameraOnlyRecorder.cancel()
+            cameraManager.stopCapture()
+            throw error
+        }
+
+        let dimensions = cameraOnlyRecorder.outputDimensions
+        self.outputURL = outputURL
+        frameCount = 0
+        recordingModeName = "cameraOnly"
+        recordingMetrics.configure(
+            mode: recordingModeName,
+            displayID: nil,
+            recordingRect: nil,
+            outputWidth: dimensions?.width ?? 0,
+            outputHeight: dimensions?.height ?? 0,
+            pixelFormat: kCVPixelFormatType_32BGRA
+        )
+
+        isCameraOnlyRecording = true
+        isRecording = true
+        print("✅ Camera only recording started")
+    }
+
+    private func stopCameraOnlyRecording(onCaptureStopped: (() -> Void)?) async -> CapturedRecordingOutput? {
+        print("⏹️  Stopping camera only recording...")
+
+        let receivedFrameCount = cameraManager.receivedFrameCount
+        let result = await cameraOnlyRecorder.stop()
+        cameraManager.stopCapture()
+        onCaptureStopped?()
+
+        isCameraOnlyRecording = false
+        isRecording = false
+
+        guard let result else { return nil }
+
+        let summary = result.summary
+        recordingMetrics.updateCamera(
+            received: receivedFrameCount,
+            written: summary.videoFramesAppended,
+            dropped: Int(summary.videoFramesDropped)
+        )
+        recordingMetrics.updateAudio(
+            queuedBeforeVideo: summary.audioBuffersHeldBeforeVideo,
+            droppedBeforeVideo: summary.audioBuffersDroppedBeforeVideo,
+            droppedWriterNotReady: summary.audioBuffersDroppedWriterNotReady,
+            appendFailed: summary.audioBuffersAppendFailed + summary.audioBuffersRejected
+        )
+        writeRecordingMetrics(for: result.outputURL)
+
+        guard result.isComplete else {
+            print("❌ Camera only recording did not finish cleanly")
+            return nil
+        }
+
+        print("✅ Camera only recording saved: \(result.outputURL.lastPathComponent)")
+        return CapturedRecordingOutput(outputURL: result.outputURL, cameraURL: nil, overlayMetadataURL: nil)
+    }
+
     // MARK: - 全屏录制
     private func startFullScreenRecording(displayID: CGDirectDisplayID?) async throws {
         print("📺 开始全屏录制...")

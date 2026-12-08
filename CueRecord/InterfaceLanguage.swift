@@ -319,6 +319,8 @@ final class InterfaceLanguageSettings: ObservableObject {
         "Full": "全屏",
         "Area": "区域",
         "Window": "窗口",
+        "None": "无",
+        "No screen capture: record the camera and microphone only": "不录制屏幕，只录制摄像头和麦克风",
         "Audio": "音频",
         "Input": "输入",
         "System Audio": "系统音频",

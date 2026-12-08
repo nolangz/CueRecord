@@ -24,6 +24,9 @@ final class RecordingController: ObservableObject {
     private var isPreviewActive = false
     private var pendingStopCompletions: [() -> Void] = []
     private var preparedDisplayID: CGDirectDisplayID?
+    /// Where the self view sits with the "None" capture source. Kept apart from the camera overlay
+    /// frame of the screen modes, so moving one never moves the other.
+    private var cameraOnlyPreviewFrame: CGRect?
 
     @Published var isStarting = false
     @Published private(set) var isStopping = false
@@ -181,6 +184,15 @@ final class RecordingController: ObservableObject {
                     completion(started)
                 }
             }
+        case .cameraOnly:
+            endPreview()
+            recordingState.recordingMode = .cameraOnly
+            startRecording { [weak self] started in
+                if !started {
+                    self?.beginPreview()
+                }
+                completion(started)
+            }
         }
     }
 
@@ -219,6 +231,9 @@ final class RecordingController: ObservableObject {
                 self.setSelectedWindowTarget(currentTarget)
                 self.beginPreparedRecording(completion: completion)
             }
+        case .cameraOnly:
+            recordingState.recordingMode = .cameraOnly
+            beginPreparedRecording(completion: completion)
         }
     }
 
@@ -277,6 +292,13 @@ final class RecordingController: ObservableObject {
 
     func updatePreview() {
         guard isPreviewActive, !recordingState.isRecording, !screenRecorder.isRecording else { return }
+
+        if recordingState.captureMode == .cameraOnly {
+            previewRecordingIndicator.hideIndicator()
+            stopSelectedWindowTracking()
+            updateCameraOnlyPreview()
+            return
+        }
 
         guard let previewRect = previewRecordingRect() else {
             previewRecordingIndicator.hideIndicator()
@@ -344,7 +366,7 @@ final class RecordingController: ObservableObject {
         updatePreview()
     }
 
-    func endPreview() {
+    func endPreview(keepingCameraRunning: Bool = false) {
         isPreviewActive = false
         isPreviewing = false
         previewRecordingIndicator.hideIndicator()
@@ -354,7 +376,7 @@ final class RecordingController: ObservableObject {
             stopSelectedWindowTracking()
         }
 
-        if !recordingState.isRecording && !screenRecorder.isRecording {
+        if !keepingCameraRunning && !recordingState.isRecording && !screenRecorder.isRecording {
             cameraManager.stopCapture()
         }
     }
@@ -376,7 +398,11 @@ final class RecordingController: ObservableObject {
         recordingIndicator.hideIndicator()
         let expectedOutputURL = recordingState.outputURL
         if let snapshot = circularCameraWindow?.metadataSnapshot() {
-            recordingState.customCameraOverlayFrame = snapshot.frame
+            if case .cameraOnly = recordingState.recordingMode {
+                cameraOnlyPreviewFrame = snapshot.frame
+            } else {
+                recordingState.customCameraOverlayFrame = snapshot.frame
+            }
         }
         circularCameraWindow?.hide()
         circularCameraWindow = nil
@@ -490,6 +516,12 @@ final class RecordingController: ObservableObject {
         Task {
             await permissionsManager.checkAllPermissions()
 
+            if case .cameraOnly = recordingState.recordingMode {
+                await startCameraOnlyRecording(completion: completion)
+                isStarting = false
+                return
+            }
+
             if !permissionsManager.screenRecordingAuthorized {
                 await permissionsManager.requestScreenRecordingPermission()
             }
@@ -553,7 +585,14 @@ final class RecordingController: ObservableObject {
         displayID requestedDisplayID: CGDirectDisplayID? = nil,
         completion: @escaping (Bool) -> Void
     ) {
-        endPreview()
+        // A camera only take records the camera that the preview already shows. Leaving it running
+        // means the take starts on a settled picture instead of the first frames after a restart.
+        var keepsCameraRunning = false
+        if case .cameraOnly = recordingState.recordingMode {
+            keepsCameraRunning = true
+        }
+
+        endPreview(keepingCameraRunning: keepsCameraRunning)
         startRecording(displayID: requestedDisplayID) { [weak self] started in
             if !started {
                 self?.beginPreview()
@@ -562,7 +601,69 @@ final class RecordingController: ObservableObject {
         }
     }
 
+    /// "None" capture source: the camera and the microphone are recorded and the screen is not,
+    /// so Screen Recording permission is neither checked nor requested here.
+    private func startCameraOnlyRecording(completion: ((Bool) -> Void)?) async {
+        if !permissionsManager.cameraAuthorized {
+            await permissionsManager.requestCameraPermission()
+        }
+
+        guard permissionsManager.cameraAuthorized else {
+            lastError = "Camera permission is required."
+            openPrivacySettings(anchor: "Privacy_Camera")
+            completion?(false)
+            return
+        }
+
+        if recordingState.microphoneEnabled && !permissionsManager.microphoneAuthorized {
+            await permissionsManager.requestMicrophonePermission()
+        }
+
+        // Sound is half of this recording. If the microphone is switched on but may not be used,
+        // stop here instead of quietly producing a silent take.
+        guard !recordingState.microphoneEnabled || permissionsManager.microphoneAuthorized else {
+            lastError = "Microphone permission is required."
+            openPrivacySettings(anchor: "Privacy_Microphone")
+            completion?(false)
+            return
+        }
+
+        recordingState.startRecording()
+        isRecording = true
+        startRecordingTimer()
+
+        do {
+            try await screenRecorder.startRecording(
+                mode: .cameraOnly,
+                outputURL: recordingState.outputURL,
+                microphoneEnabled: recordingState.microphoneEnabled,
+                microphoneDeviceID: audioManager.getMicrophoneDeviceIDForSCK()
+            )
+
+            showRecordingOverlays()
+            completion?(true)
+        } catch {
+            recordingState.stopRecording()
+            isRecording = false
+            stopRecordingTimer()
+            lastError = error.localizedDescription
+            completion?(false)
+        }
+    }
+
+    private func openPrivacySettings(anchor: String) {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     private func showRecordingOverlays() {
+        if case .cameraOnly = recordingState.recordingMode {
+            let window = circularCameraWindow ?? CircularCameraWindow(cameraManager: cameraManager)
+            circularCameraWindow = window
+            showCameraOnlySelfView(in: window)
+            return
+        }
+
         if case .selectedArea(let rect) = recordingState.recordingMode {
             recordingIndicator.showIndicator(for: rect)
         }
@@ -730,6 +831,48 @@ final class RecordingController: ObservableObject {
         }
     }
 
+    /// Self view for the "None" capture source. It always shows the whole camera frame, because
+    /// that is what gets recorded, and it does not depend on the camera overlay switch.
+    private func showCameraOnlySelfView(in window: CircularCameraWindow) {
+        window.show(
+            at: recordingState.cameraOverlayPosition,
+            size: recordingState.cameraOverlaySize,
+            shape: .roundedSquare,
+            recordingRect: nil,
+            customFrame: cameraOnlyPreviewFrame
+        ) { [weak self] frame in
+            self?.cameraOnlyPreviewFrame = frame
+        }
+    }
+
+    private func updateCameraOnlyPreview() {
+        let window = previewCameraWindow ?? CircularCameraWindow(cameraManager: cameraManager)
+        previewCameraWindow = window
+        showCameraOnlySelfView(in: window)
+
+        Task { @MainActor [weak self] in
+            guard let self,
+                  self.isPreviewActive,
+                  self.recordingState.captureMode == .cameraOnly,
+                  !self.recordingState.isRecording,
+                  !self.screenRecorder.isRecording
+            else {
+                return
+            }
+
+            await self.permissionsManager.checkCameraPermission()
+            guard self.permissionsManager.cameraAuthorized else { return }
+
+            self.cameraManager.refreshCameraDevices()
+
+            do {
+                try await self.cameraManager.startCapture()
+            } catch {
+                self.lastError = error.localizedDescription
+            }
+        }
+    }
+
     private func updateCameraPreview(recordingRect: CGRect?) {
         guard recordingState.cameraOverlayEnabled else {
             previewCameraWindow?.hide()
@@ -782,6 +925,8 @@ final class RecordingController: ObservableObject {
             return defaultAreaPreviewRect()
         case .selectedWindow:
             return previewWindowRect() ?? defaultAreaPreviewRect()
+        case .cameraOnly:
+            return nil
         }
     }
 

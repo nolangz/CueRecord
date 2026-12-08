@@ -11,7 +11,8 @@ final class RecordingPreviewBarWindow: NSObject {
         onCancel: @escaping () -> Void
     ) {
         let visibleFrame = targetVisibleFrame(for: controller.currentRecordingInterfaceFrame)
-        let width = min(max(880, visibleFrame.width * 0.72), visibleFrame.width - 40)
+        // The fourth capture source button needs 54 pt plus 10 pt spacing on top of the earlier width.
+        let width = min(max(880, visibleFrame.width * 0.72) + 64, visibleFrame.width - 40)
         let height: CGFloat = 86
         let frame = NSRect(
             x: visibleFrame.midX - width / 2,
@@ -234,6 +235,13 @@ private struct RecordingPreviewBarView: View {
             modeButton(.fullScreen, icon: "rectangle", title: t("Display"))
             modeButton(.selectedWindow, icon: "macwindow", title: t("Window"))
             modeButton(.selectedArea, icon: "rectangle.dashed", title: t("Area"))
+            modeButton(
+                .cameraOnly,
+                icon: "rectangle.slash",
+                title: t("None"),
+                help: t("No screen capture: record the camera and microphone only"),
+                iconSizedLike: "rectangle"
+            )
 
             verticalDivider
 
@@ -253,31 +261,35 @@ private struct RecordingPreviewBarView: View {
                 recordingState.microphoneEnabled.toggle()
             }
 
-            toggleButton(
-                isOn: recordingState.systemAudioEnabled,
-                icon: "speaker.wave.2.fill",
-                title: t("System Audio")
-            ) {
-                recordingState.systemAudioEnabled.toggle()
-            }
-
-            toggleButton(
-                isOn: recordingState.cameraOverlayEnabled,
-                icon: "video.fill",
-                title: t("Camera")
-            ) {
-                recordingState.cameraOverlayEnabled.toggle()
-                if recordingState.cameraOverlayEnabled {
-                    controller.restartCameraPreview()
-                } else {
-                    controller.updatePreview()
+            // Without screen capture there is no system audio track and no overlay to arrange:
+            // the camera is the recording.
+            if recordingState.captureMode != .cameraOnly {
+                toggleButton(
+                    isOn: recordingState.systemAudioEnabled,
+                    icon: "speaker.wave.2.fill",
+                    title: t("System Audio")
+                ) {
+                    recordingState.systemAudioEnabled.toggle()
                 }
-            }
 
-            if recordingState.cameraOverlayEnabled {
-                cameraShapeMenu
-                cameraPositionMenu
-                cameraSizeMenu
+                toggleButton(
+                    isOn: recordingState.cameraOverlayEnabled,
+                    icon: "video.fill",
+                    title: t("Camera")
+                ) {
+                    recordingState.cameraOverlayEnabled.toggle()
+                    if recordingState.cameraOverlayEnabled {
+                        controller.restartCameraPreview()
+                    } else {
+                        controller.updatePreview()
+                    }
+                }
+
+                if recordingState.cameraOverlayEnabled {
+                    cameraShapeMenu
+                    cameraPositionMenu
+                    cameraSizeMenu
+                }
             }
 
             optionsMenu
@@ -459,7 +471,9 @@ private struct RecordingPreviewBarView: View {
     }
 
     private var optionsMenu: some View {
-        Menu {
+        let usesCamera = recordingState.cameraOverlayEnabled || recordingState.captureMode == .cameraOnly
+
+        return Menu {
             if recordingState.microphoneEnabled {
                 Picker(t("Microphone"), selection: $audioManager.selectedMicrophone) {
                     ForEach(audioManager.availableMicrophones) { device in
@@ -470,7 +484,7 @@ private struct RecordingPreviewBarView: View {
                 .disabled(audioManager.isLoading)
             }
 
-            if recordingState.cameraOverlayEnabled {
+            if usesCamera {
                 Picker(t("Camera"), selection: $cameraManager.selectedCameraID) {
                     if cameraManager.availableCameras.isEmpty {
                         Text(t("No camera available"))
@@ -485,7 +499,7 @@ private struct RecordingPreviewBarView: View {
                 .disabled(cameraManager.availableCameras.isEmpty)
             }
 
-            if !recordingState.microphoneEnabled && !recordingState.cameraOverlayEnabled {
+            if !recordingState.microphoneEnabled && !usesCamera {
                 Text(t("No devices enabled"))
             }
         } label: {
@@ -499,7 +513,15 @@ private struct RecordingPreviewBarView: View {
         .fixedSize()
     }
 
-    private func modeButton(_ mode: RecordingCaptureMode, icon: String, title: String) -> some View {
+    /// - Parameter iconSizedLike: Symbol whose size the icon is laid out with. A slashed symbol is
+    ///   taller than a plain one, which would push its title below the titles of the other buttons.
+    private func modeButton(
+        _ mode: RecordingCaptureMode,
+        icon: String,
+        title: String,
+        help: String? = nil,
+        iconSizedLike sizingIcon: String? = nil
+    ) -> some View {
         let selected = recordingState.captureMode == mode
 
         return Button {
@@ -512,11 +534,24 @@ private struct RecordingPreviewBarView: View {
                 controller.selectAreaForPreview()
             case .selectedWindow:
                 controller.selectWindowForPreview()
+            case .cameraOnly:
+                recordingState.captureMode = .cameraOnly
+                controller.updatePreview()
             }
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .semibold))
+                if let sizingIcon {
+                    Image(systemName: sizingIcon)
+                        .font(.system(size: 19, weight: .semibold))
+                        .hidden()
+                        .overlay {
+                            Image(systemName: icon)
+                                .font(.system(size: 19, weight: .semibold))
+                        }
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 19, weight: .semibold))
+                }
                 Text(title)
                     .font(.system(size: 10, weight: .semibold))
             }
@@ -525,7 +560,7 @@ private struct RecordingPreviewBarView: View {
             .background(selected ? Color.blue.opacity(0.85) : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(title)
+        .help(help ?? title)
     }
 
     private func toggleButton(isOn: Bool, icon: String, title: String, action: @escaping () -> Void) -> some View {

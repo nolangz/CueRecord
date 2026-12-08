@@ -153,6 +153,18 @@ final class RecordingMetricsRecorder {
         snapshot.cameraFramesDropped = dropped
     }
 
+    func updateAudio(
+        queuedBeforeVideo: Int64,
+        droppedBeforeVideo: Int64,
+        droppedWriterNotReady: Int64,
+        appendFailed: Int64
+    ) {
+        snapshot.audioBuffersQueuedBeforeVideo = queuedBeforeVideo
+        snapshot.audioBuffersDroppedBeforeVideo = droppedBeforeVideo
+        snapshot.audioBuffersDroppedWriterNotReady = droppedWriterNotReady
+        snapshot.audioBuffersAppendFailed = appendFailed
+    }
+
     func applyValidation(_ validation: RecordingOutputValidation) {
         snapshot.health = validation.health
         snapshot.issues = validation.issues

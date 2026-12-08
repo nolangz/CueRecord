@@ -535,12 +535,26 @@ let tests: [(String, () throws -> Void)] = [
     ("TeleprompterPaceCueTokenization", testTeleprompterPaceCueTokenization),
     ("TeleprompterLegacySlowCueTokenization", testTeleprompterLegacySlowCueTokenization),
     ("SpeechTrackingThreeWordAnchorCrossesLineBreaks", testSpeechTrackingThreeWordAnchorCrossesLineBreaks),
-    ("SpeechTrackingThreeCJKAnchorCrossesBreakTokens", testSpeechTrackingThreeCJKAnchorCrossesBreakTokens)
+    ("SpeechTrackingThreeCJKAnchorCrossesBreakTokens", testSpeechTrackingThreeCJKAnchorCrossesBreakTokens),
+    ("CameraOnlyRecordingMode", testCameraOnlyRecordingMode),
+    ("CameraOnlyExportSizes", testCameraOnlyExportSizes),
+    ("CameraOnlyTakeDiscovery", testCameraOnlyTakeDiscovery),
+    ("CameraFrameStableContentRect", testCameraFrameStableContentRect)
+]
+
+let asyncTests: [(String, @MainActor () async throws -> Void)] = [
+    ("CameraOnlyMovieWriter", testCameraOnlyMovieWriter),
+    ("CameraOnlyMovieWriterVariants", testCameraOnlyMovieWriterVariants),
+    ("CameraOnlyMovieWriterKeepsFileWhenAudioMisbehaves", testCameraOnlyMovieWriterKeepsFileWhenAudioMisbehaves)
 ]
 
 do {
     for (name, test) in tests {
         try test()
+        print("PASS \(name)")
+    }
+    for (name, test) in asyncTests {
+        try await test()
         print("PASS \(name)")
     }
     print("PASS recording core tests")

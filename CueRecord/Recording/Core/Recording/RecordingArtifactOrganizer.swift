@@ -138,6 +138,10 @@ nonisolated struct RecordingExportSettings: Equatable, Sendable {
 }
 
 nonisolated struct CapturedRecordingOutput: Sendable {
+    /// File name prefix of a take recorded with the "None" capture source,
+    /// where the main file is the camera and microphone recording itself.
+    static let cameraOnlyFilePrefix = "CameraRecord_"
+
     let outputURL: URL
     let cameraURL: URL?
     let overlayMetadataURL: URL?
@@ -167,6 +171,11 @@ nonisolated struct CapturedRecordingOutput: Sendable {
         guard let cameraURL, let overlayMetadataURL else { return false }
         return FileManager.default.fileExists(atPath: cameraURL.path)
             && FileManager.default.fileExists(atPath: overlayMetadataURL.path)
+    }
+
+    /// True for a take recorded without screen capture ("None" capture source).
+    var isCameraOnlyRecording: Bool {
+        outputURL.deletingPathExtension().lastPathComponent.hasPrefix(Self.cameraOnlyFilePrefix)
     }
 }
 

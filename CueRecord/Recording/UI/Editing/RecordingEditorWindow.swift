@@ -560,8 +560,13 @@ private struct RecordingEditorView: View {
                 currentCutSummary
 
                 exportSection
-                modeSection
-                cameraSection
+
+                // A camera only take has one picture, so there is no layout to choose
+                // and no separate camera track to report as missing.
+                if !session.capturedOutput.isCameraOnlyRecording {
+                    modeSection
+                    cameraSection
+                }
             }
             .padding(16)
         }
