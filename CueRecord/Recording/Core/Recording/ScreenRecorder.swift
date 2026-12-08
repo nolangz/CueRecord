@@ -2717,6 +2717,18 @@ class ScreenRecorder: NSObject, ObservableObject {
             movedRawArtifactCount = 0
         }
 
+        // Captions are a separate pass over whatever was rendered. The
+        // transparent camera video has no audio and is meant for compositing
+        // elsewhere, so it is left alone, as is an unrendered raw recording.
+        if exportSettings.captionsEnabled, generatedOutputURL != nil, mode != .cameraOnlyTransparent {
+            await RecordingCaptionExporter.addCaptions(
+                toRenderedVideoAt: finalOutputURL,
+                recordingURL: outputURL,
+                sessionDirectory: sessionDirectory,
+                exportSettings: exportSettings
+            )
+        }
+
         return RecordingPostProcessingResult(
             finalOutputURL: finalOutputURL,
             mode: mode,

@@ -524,6 +524,7 @@ let tests: [(String, () throws -> Void)] = [
     ("MetricsAndValidator", testMetricsURLAndMissingOutputValidation),
     ("RecordingPixelFormatPolicy", testRecordingPixelFormatPolicy),
     ("RecordingExportSettings", testRecordingExportSettings),
+    ("ExportCaptions", runCaptionTests),
     ("RecordingArtifactOrganizer", testRecordingArtifactOrganizer),
     ("RecordingArtifactDeletion", testRecordingArtifactDeletion),
     ("CueRecordPathPolicy", testCueRecordPathPolicy),

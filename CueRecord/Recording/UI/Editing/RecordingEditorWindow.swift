@@ -454,6 +454,7 @@ private struct RecordingEditorView: View {
     @State private var timelineResizeStartHeight: CGFloat?
     @State private var exportResolutionPreset: RecordingExportResolutionPreset = .p4K
     @State private var exportBitRatePreset: RecordingExportBitRatePreset = .medium
+    @State private var exportCaptionsEnabled = false
 
     private let minimumTimelineHeight: CGFloat = 190
     private let maximumTimelineHeight: CGFloat = 380
@@ -465,7 +466,8 @@ private struct RecordingEditorView: View {
     private var exportSettings: RecordingExportSettings {
         RecordingExportSettings(
             resolutionPreset: exportResolutionPreset,
-            bitRatePreset: exportBitRatePreset
+            bitRatePreset: exportBitRatePreset,
+            captionsEnabled: exportCaptionsEnabled
         )
     }
 
@@ -620,6 +622,19 @@ private struct RecordingEditorView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
+
+            HStack(spacing: 8) {
+                Label(t("Captions"), systemImage: "captions.bubble")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Toggle(t("Captions"), isOn: $exportCaptionsEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            }
+            .help(t("Burn captions into the exported video and save a matching .srt file"))
 
             HStack(spacing: 8) {
                 Label(t("Expected Video Size"), systemImage: "rectangle.dashed")

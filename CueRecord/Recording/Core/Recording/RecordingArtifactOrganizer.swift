@@ -117,6 +117,8 @@ nonisolated enum RecordingExportBitRatePreset: String, CaseIterable, Identifiabl
 nonisolated struct RecordingExportSettings: Equatable, Sendable {
     var resolutionPreset: RecordingExportResolutionPreset
     var bitRatePreset: RecordingExportBitRatePreset
+    /// Burn captions into the exported video and save a matching .srt.
+    var captionsEnabled = false
 
     static let `default` = RecordingExportSettings(
         resolutionPreset: .p4K,

@@ -49,6 +49,7 @@ Download the latest signed and notarized macOS build:
 - AI Breath Cuts for adding natural teleprompter line breaks with OpenAI-compatible models
 - PowerPoint/PPTX speaker-note import for presentation scripts
 - Export resolution presets up to 4K with visible expected output dimensions
+- Optional captions on export: burned into the video with a matching `.srt`, timed on-device and worded from the teleprompter script
 - Minimal export progress in the project sidebar
 - Raw recording assets organized under `raw_data/` while the final composited movie stays in the project folder
 - Developer ID signed, notarized, and stapled DMG for distribution

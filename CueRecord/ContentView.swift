@@ -1375,6 +1375,9 @@ struct ContentView: View {
             )
 
             if shouldShowTeleprompter {
+                recordingController.saveTeleprompterScriptForCaptions(
+                    RecordingCaptionScript.text(pages: service.pages, startingAt: service.currentPageIndex)
+                )
                 if !run() {
                     stopRecordedTeleprompterAndPresentRenderOptions()
                 }

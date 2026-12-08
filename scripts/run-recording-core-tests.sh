@@ -18,6 +18,13 @@ xcrun swiftc \
   "$ROOT/CueRecord/Recording/Core/Recording/RecordingPixelFormatPolicy.swift" \
   "$ROOT/CueRecord/Recording/Core/Recording/RecordingMetrics.swift" \
   "$ROOT/CueRecord/Recording/Core/Recording/RecordingArtifactOrganizer.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionText.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionVoiceActivity.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionAudioResampler.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionAligner.swift" \
+  "$ROOT/CueRecord/Recording/Captions/CaptionCueBuilder.swift" \
+  "$ROOT/CueRecord/Recording/Captions/RecordingCaptionScript.swift" \
+  "$ROOT/Tests/RecordingCoreTests/CaptionTests.swift" \
   "$ROOT/CueRecord/Recording/Core/Recording/RecordingOutputValidator.swift" \
   "$ROOT/Tests/RecordingCoreTests/main.swift" \
   -o "$OUTPUT"

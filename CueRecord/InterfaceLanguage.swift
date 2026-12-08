@@ -395,6 +395,8 @@ final class InterfaceLanguageSettings: ObservableObject {
         "Export Settings": "导出设置",
         "Resolution": "分辨率",
         "Bitrate": "码率",
+        "Captions": "字幕",
+        "Burn captions into the exported video and save a matching .srt file": "将字幕烧录进导出的视频，并在旁边保存对应的 .srt 文件",
         "Expected Video Size": "预计视频尺寸",
         "Rendering edit": "正在渲染剪辑",
         "Drag": "拖拽",
